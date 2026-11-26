@@ -1,0 +1,9 @@
+fastapi
+uvicorn[standard]
+pydantic
+httpx
+crawl4ai
+google-genai
+python-dotenv
+pytest
+pytest-asyncio
