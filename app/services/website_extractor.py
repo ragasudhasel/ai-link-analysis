@@ -69,10 +69,15 @@ async def extract_website_content(url: str) -> dict:
 
         # STEP 5: Check crawling result
         if not result.success:
+            crawl_error = result.error_message or "Unknown crawling error"
+
+            print("\n--- CRAWL4AI FAILED ---", flush=True)
+            print(f"URL: {url}", flush=True)
+            print(f"Error: {crawl_error}", flush=True)
+
             raise WebsiteExtractionError(
-                "Website crawling failed: "
-                f"{result.error_message or 'Unknown crawling error'}"
-            )
+              f"Website crawling failed: {crawl_error}"
+    )
 
         # STEP 6: Extract page metadata
         metadata = result.metadata or {}
