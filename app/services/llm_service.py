@@ -21,7 +21,10 @@ def get_gemini_client():
         )
 
     return genai.Client(
-        api_key=settings.GEMINI_API_KEY
+        api_key=settings.GEMINI_API_KEY,
+        http_options=types.HttpOptions(
+            api_version="v1beta"
+        ),
     )
 
 
