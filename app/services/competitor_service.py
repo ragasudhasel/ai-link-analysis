@@ -1,8 +1,7 @@
-
 import asyncio
 import json
 import re
-from typing import List, Optional
+from typing import List
 
 from pydantic import BaseModel, Field
 from google import genai
@@ -30,14 +29,15 @@ def get_research_client():
         )
 
     return genai.Client(
-        api_key=settings.GEMINI_API_KEY
+        api_key=settings.GEMINI_API_KEY,
+        http_options=types.HttpOptions(
+            api_version="v1beta"
+        ),
     )
 
 
 def has_grounding_sources(response) -> bool:
-    """
-    Check whether Gemini returned Google Search grounding data.
-    """
+    """Check whether Gemini returned Google Search grounding data."""
 
     try:
         candidate = response.candidates[0]
@@ -64,7 +64,6 @@ def extract_json(text: str) -> dict:
 
     cleaned = text.strip()
 
-    # Remove Markdown code fences if present
     cleaned = re.sub(
         r"^```(?:json)?\s*",
         "",
@@ -202,8 +201,8 @@ Return a concise research report with evidence and source URLs.
         if not research_text:
             return []
 
-        # Do not accept unsupported research without
-        # Google Search grounding metadata.
+        # Accept research only when Google Search
+        # grounding metadata is available.
         if not has_grounding_sources(research_response):
             return []
 
@@ -264,36 +263,34 @@ GOOGLE SEARCH RESEARCH REPORT:
         # -----------------------------------------
 
         verified_competitors = []
-
         seen_names = set()
 
         for competitor in result.competitors:
-
             name = competitor.name.strip()
 
             if not name:
                 continue
 
-            # Exclude the original brand
+            # Exclude the original brand.
             if name.casefold() == brand_name.casefold():
                 continue
 
-            # Remove duplicate competitor names
+            # Remove duplicate competitor names.
             if name.casefold() in seen_names:
                 continue
 
             seen_names.add(name.casefold())
 
-            # Validate website URL format
+            # Validate website URL format.
             website = competitor.website
 
             if website:
                 website = website.strip()
 
-                if not website.startswith(
-                    ("https://", "http://")
-                ):
+                if not website.startswith(("https://", "http://")):
                     competitor.website = None
+                else:
+                    competitor.website = website
 
             verified_competitors.append(competitor)
 
