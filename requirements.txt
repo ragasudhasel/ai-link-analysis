@@ -2,7 +2,7 @@ fastapi
 uvicorn[standard]
 pydantic
 httpx
-crawl4ai
+beautifulsoup4
 google-genai
 python-dotenv
 pytest

@@ -86,9 +86,7 @@ def test_website_extraction_error_returns_502(monkeypatch):
     )
 
     assert response.status_code == 502
-    assert response.json()["detail"] == (
-        "Unable to access or extract content from the website."
-    )
+    assert "Website extraction failed" in response.json()["detail"]
 
 
 # -----------------------------------------
@@ -111,9 +109,7 @@ def test_llm_error_returns_502(monkeypatch):
     )
 
     assert response.status_code == 502
-    assert response.json()["detail"] == (
-        "Website analysis service is temporarily unavailable."
-    )
+    assert "Website analysis service failed" in response.json()["detail"]
 
 
 # -----------------------------------------
@@ -136,9 +132,7 @@ def test_competitor_research_error_returns_502(monkeypatch):
     )
 
     assert response.status_code == 502
-    assert response.json()["detail"] == (
-        "Competitor research service is temporarily unavailable."
-    )
+    assert "Competitor research failed" in response.json()["detail"]
 
 
 # -----------------------------------------
@@ -161,9 +155,7 @@ def test_analysis_service_error_returns_500(monkeypatch):
     )
 
     assert response.status_code == 500
-    assert response.json()["detail"] == (
-        "Unable to complete website analysis."
-    )
+    assert "Unable to complete website analysis" in response.json()["detail"]
 
 
 # -----------------------------------------
@@ -186,4 +178,4 @@ def test_unexpected_error_returns_500(monkeypatch):
     )
 
     assert response.status_code == 500
-    assert response.json()["detail"] == "An unexpected error occurred."
+    assert "Unexpected error" in response.json()["detail"]

@@ -1,18 +1,15 @@
-
+import logging
 import traceback
-
-from crawl4ai import (
-    AsyncWebCrawler,
-    BrowserConfig,
-    CrawlerRunConfig,
-    CacheMode,
-)
+import httpx
+from bs4 import BeautifulSoup
 
 from app.config import settings
 from app.utils.validators import (
     validate_url,
     URLValidationError,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class WebsiteExtractionError(Exception):
@@ -22,11 +19,11 @@ class WebsiteExtractionError(Exception):
 
 async def extract_website_content(url: str) -> dict:
     """
-    Validate a URL, crawl the website using Crawl4AI,
-    and extract its readable Markdown content.
+    Validate a URL, fetch HTML using HTTPX, and extract
+    clean structured text and metadata using BeautifulSoup.
     """
 
-    # STEP 1: Validate URL
+    # STEP 1: Validate URL (including SSRF protection)
     try:
         is_valid = await validate_url(url)
 
@@ -41,85 +38,117 @@ async def extract_website_content(url: str) -> dict:
             f"URL validation error: {repr(error)}"
         ) from error
 
-    # STEP 2: Configure browser
+    # STEP 2: Fetch HTML content via HTTPX
+    headers = {
+        "User-Agent": (
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+            "AppleWebKit/537.36 (KHTML, like Gecko) "
+            "Chrome/124.0.0.0 Safari/537.36"
+        ),
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": "en-US,en;q=0.9",
+    }
+
     try:
-        browser_config = BrowserConfig(
-            headless=True,
-            verbose=False,
+        async with httpx.AsyncClient(
+            headers=headers,
+            follow_redirects=True,
+            timeout=15.0,
+            verify=False,
+        ) as client:
+            response = await client.get(url)
+
+            if response.status_code >= 400:
+                raise WebsiteExtractionError(
+                    f"Website returned HTTP status {response.status_code}"
+                )
+
+            html_text = response.text
+
+    except httpx.TimeoutException as error:
+        raise WebsiteExtractionError(
+            f"Website request timed out: {error}"
+        ) from error
+
+    except httpx.RequestError as error:
+        raise WebsiteExtractionError(
+            f"Failed to connect to website: {error}"
+        ) from error
+
+    except WebsiteExtractionError:
+        raise
+
+    except Exception as error:
+        raise WebsiteExtractionError(
+            f"HTTP request error: {repr(error)}"
+        ) from error
+
+    # STEP 3: Parse and clean content using BeautifulSoup
+    try:
+        soup = BeautifulSoup(html_text, "html.parser")
+
+        # Extract title
+        title = "Unknown"
+        if soup.title and soup.title.string:
+            title = soup.title.string.strip()
+
+        # Extract meta description
+        meta_desc = ""
+        desc_tag = soup.find("meta", attrs={"name": "description"}) or soup.find(
+            "meta", attrs={"property": "og:description"}
         )
+        if desc_tag and desc_tag.get("content"):
+            meta_desc = desc_tag["content"].strip()
 
-        # STEP 3: Configure crawler
-        crawl_config = CrawlerRunConfig(
-            cache_mode=CacheMode.BYPASS,
-            page_timeout=settings.CRAWL_TIMEOUT,
-            word_count_threshold=10,
-            excluded_tags=["nav", "footer", "aside"],
-            remove_overlay_elements=True,
-        )
+        # Remove non-content tags
+        for unwanted in soup(
+            ["script", "style", "nav", "footer", "header", "aside", "noscript", "svg", "iframe"]
+        ):
+            unwanted.decompose()
 
-        # STEP 4: Start crawler
-        async with AsyncWebCrawler(
-            config=browser_config
-        ) as crawler:
+        # Extract main text
+        lines = []
+        if title and title != "Unknown":
+            lines.append(f"# {title}")
+        if meta_desc:
+            lines.append(f"> Description: {meta_desc}\n")
 
-            result = await crawler.arun(
-                url=url,
-                config=crawl_config,
-            )
+        for element in soup.find_all(["h1", "h2", "h3", "h4", "p", "li", "article", "section"]):
+            text = element.get_text(strip=True)
+            if not text or len(text) < 3:
+                continue
 
-        # STEP 5: Check crawling result
-        if not result.success:
-            crawl_error = result.error_message or "Unknown crawling error"
+            tag_name = element.name.lower()
+            if tag_name == "h1":
+                lines.append(f"\n# {text}")
+            elif tag_name == "h2":
+                lines.append(f"\n## {text}")
+            elif tag_name == "h3":
+                lines.append(f"\n### {text}")
+            elif tag_name == "li":
+                lines.append(f"- {text}")
+            else:
+                lines.append(text)
 
-            print("\n--- CRAWL4AI FAILED ---", flush=True)
-            print(f"URL: {url}", flush=True)
-            print(f"Error: {crawl_error}", flush=True)
+        cleaned_content = "\n".join(lines).strip()
 
-            raise WebsiteExtractionError(
-              f"Website crawling failed: {crawl_error}"
-    )
+        if not cleaned_content:
+            # Fallback to stripped strings if no structured elements found
+            cleaned_content = " ".join(soup.stripped_strings)
 
-        # STEP 6: Extract page metadata
-        metadata = result.metadata or {}
-
-        title = (
-            metadata.get("title", "Unknown")
-            if isinstance(metadata, dict)
-            else "Unknown"
-        )
-
-        # STEP 7: Extract Markdown
-        markdown_result = result.markdown
-
-        if not markdown_result:
+        if not cleaned_content or not cleaned_content.strip():
             raise WebsiteExtractionError(
                 "No readable content found on the website."
             )
 
-        # Handle both Markdown object and string output
-        if isinstance(markdown_result, str):
-            markdown = markdown_result
-        else:
-            markdown = getattr(
-                markdown_result,
-                "raw_markdown",
-                ""
-            )
+        # Truncate to maximum content length
+        cleaned_content = cleaned_content[: settings.MAX_CONTENT_LENGTH]
 
-        if not markdown or not markdown.strip():
-            raise WebsiteExtractionError(
-                "Extracted Markdown content is empty."
-            )
-
-        # STEP 8: Limit content length
-        markdown = markdown[:settings.MAX_CONTENT_LENGTH]
-
-        # STEP 9: Return structured data
         return {
             "url": url,
             "title": title,
-            "content": markdown,
-            "content_length": len(markdown),
+            "content": cleaned_content,
+            "content_length": len(cleaned_content),
             "success": True,
         }
 
@@ -127,9 +156,9 @@ async def extract_website_content(url: str) -> dict:
         raise
 
     except Exception as error:
-        print("\n--- WEBSITE EXTRACTION DEBUG ---")
+        logger.exception("Website extraction parsing error: %s", error)
         traceback.print_exc()
 
         raise WebsiteExtractionError(
-            f"Website extraction error: {repr(error)}"
+            f"Website parsing error: {repr(error)}"
         ) from error
