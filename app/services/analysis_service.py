@@ -53,7 +53,11 @@ async def perform_link_analysis(url: str):
                 "Other analysis sections were completed."
             )
 
-            print(f"Competitor research warning: {error}")
+            # Log the detailed error in Render logs for debugging
+            print(
+                f"Competitor research warning: {type(error).__name__}: {error} "
+                f"| cause: {repr(error.__cause__)}"
+            )
 
         # STEP 4: Return complete analysis
         return {
