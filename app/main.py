@@ -20,6 +20,7 @@ from app.utils.validators import URLValidationError
 # LOGGING
 # -----------------------------------------
 
+logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 
@@ -80,6 +81,8 @@ async def link_analysis(request: LinkAnalysisRequest):
     # -------------------------------------
 
     except URLValidationError as error:
+        logger.warning("URL validation failed: %s", error)
+
         raise HTTPException(
             status_code=422,
             detail=str(error),
@@ -89,58 +92,73 @@ async def link_analysis(request: LinkAnalysisRequest):
     # WEBSITE CRAWLING / ACCESS ERROR
     # -------------------------------------
 
-    except WebsiteExtractionError:
-        logger.exception("Website extraction failed.")
+    except WebsiteExtractionError as error:
+        logger.exception(
+            "Website extraction failed: %s",
+            error,
+        )
 
         raise HTTPException(
             status_code=502,
-            detail="Unable to access or extract content from the website.",
-        )
+            detail=f"Website extraction failed: {error}",
+        ) from error
 
     # -------------------------------------
     # GEMINI ANALYSIS ERROR
     # -------------------------------------
 
-    except LLMServiceError:
-        logger.exception("Gemini website analysis failed.")
+    except LLMServiceError as error:
+        logger.exception(
+            "Gemini website analysis failed: %s",
+            error,
+        )
 
         raise HTTPException(
             status_code=502,
-            detail="Website analysis service is temporarily unavailable.",
-        )
+            detail=f"Website analysis service failed: {error}",
+        ) from error
 
     # -------------------------------------
     # COMPETITOR RESEARCH ERROR
     # -------------------------------------
 
-    except CompetitorResearchError:
-        logger.exception("Competitor research failed.")
+    except CompetitorResearchError as error:
+        logger.exception(
+            "Competitor research failed: %s",
+            error,
+        )
 
         raise HTTPException(
             status_code=502,
-            detail="Competitor research service is temporarily unavailable.",
-        )
+            detail=f"Competitor research failed: {error}",
+        ) from error
 
     # -------------------------------------
     # COMPLETE ANALYSIS ERROR
     # -------------------------------------
 
-    except AnalysisServiceError:
-        logger.exception("Website link analysis failed.")
+    except AnalysisServiceError as error:
+        logger.exception(
+            "Website link analysis failed: %s",
+            error,
+        )
 
         raise HTTPException(
             status_code=500,
-            detail="Unable to complete website analysis.",
-        )
+            detail=f"Unable to complete website analysis: {error}",
+        ) from error
 
     # -------------------------------------
     # UNEXPECTED ERROR
     # -------------------------------------
 
-    except Exception:
-        logger.exception("Unexpected error during link analysis.")
+    except Exception as error:
+        logger.exception(
+            "Unexpected error during link analysis: %s",
+            error,
+        )
 
         raise HTTPException(
             status_code=500,
-            detail="An unexpected error occurred.",
-        )
+            detail=f"Unexpected error: {error}",
+        ) from error
